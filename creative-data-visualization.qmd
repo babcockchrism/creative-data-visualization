@@ -1,0 +1,128 @@
+---
+title: "creative-data-visualization"
+format: html
+---
+
+# Visualizing Stock Market Performance
+
+I have made a rather simple function that takes historical stock price data from the NYSE and converts it into an image (or maybe a "colorful barcode" is more accurate). 
+
+``` {r}
+library(dplyr) # surprisingly, this only requires one package!
+```
+
+The first function is "normalize." It takes the stock price data and noramlizes it to a value between 0 and 1, which is important both for the "image" function to read it and so the performance of two stocks with vastly different average stock prices can be compared in any meaningful way.
+
+``` {r}
+normalize <- function(stock) { # "stock" can be a string of the stock's symbol, or it can be the name of a dataframe already loaded in
+  if(typeof(stock) == "character") NYSE <- read.csv(paste0("data/", stock, ".csv")) %>% arrange(Date) # if "stock" is a string, the string will be used to call the dataframe from the git files
+  else NYSE <- stock # if not, it simply converts the dataframe
+  rows <- length(unique(NYSE$Date))
+  NYSE_coords <- NYSE
+  if(typeof(stock) == "character") for(i in 1:(rows * 9 / 16)) NYSE_coords <- NYSE_coords %>% add_row(NYSE) # this extends the dataframe to have room for every pixel value, repeating the rows
+  max_NYSE <- max(NYSE$Open, NYSE$High, NYSE$Low, NYSE$Close) # the maximum stock price becomes 1
+  min_NYSE <- min(NYSE$Open, NYSE$High, NYSE$Low, NYSE$Close) # the minimum stock price becomes 0
+  slope_NYSE <- 1/(max_NYSE - min_NYSE)
+  y_coords <- c()
+  for(i in 1:(1 + rows * 9 / 16)) y_coords <- append(y_coords, rep(i, rows))
+  NYSE_normalized <- NYSE_coords %>%
+  mutate(Open = slope_NYSE * (Open - min_NYSE),
+         High = slope_NYSE * (High - min_NYSE),
+         Low = slope_NYSE * (Low - min_NYSE),
+         Close = slope_NYSE * (Close - min_NYSE),
+         x = rep(1:rows, 1 + rows * 9 / 16),
+         y = y_coords, # x and y coordinates for the image
+         market_day = rep(1:rows, 1 + rows * 9 / 16) # how many days has the market been open this year
+  )
+} # converts stock data to values between 0 and 1, both so the hsv() function later can take the values in, and so two stocks with vastly different stock prices can generate more colorful images
+```
+
+The second function is "visualize." It takes the stock price data, normalizes it, and generates an image.
+
+``` {r}
+visualize <- function(stock1, stock2 = NA, metric = "Close", normalize_diff = FALSE) { # "stock1" and "stock2" are the same inputs as "stock" from normalize(); stock2 is optional and only relevant if you want to compare two stock prices to each other
+  # "metric" chooses which stock price you want to visualize; the closing price is the default, but you can also choose the opening price ("Open"), the daily high ("High"), or the daily low ("Low")
+  NYSE1 <- normalize(stock1)
+  if(!is.na(stock2)) {
+    NYSE2 <- normalize(stock2)
+    NYSE_diff <- NYSE2 %>% # each normalized stock price gets compared to the other's; basically, from a scale from 0 to 1, it asks how relatively well "stock1" did that day compared to "stock2"
+      mutate(Open = (1 + Open - NYSE1$Open) / 2,
+             High = (1 + High - NYSE1$High) / 2,
+             Low = (1 + Low - NYSE1$Low) / 2,
+             Close = (1 + Close - NYSE1$Close) / 2
+      )
+    if(normalize_diff == TRUE) NYSE_diff <- normalize(NYSE_diff) # "normalize_diff" gives the option to normalize the compared stock price data if so desired
+    # if you choose to, then the day-to-day differences from each other are more clear, and if you choose not to, but you can't see if "stock1" did better than "stock2" overall; the year-round performance is more clear, but it's harder to visualize the day-to-day differences
+    image(xtabs(data = NYSE_diff, market_day ~ x + y), col = hsv(h = 0.833 * NYSE_diff[, metric], s = 0.75, v = 0.75, alpha = 1), axes = FALSE)
+  }
+  else image(xtabs(data = NYSE1, market_day ~ x + y), col = hsv(h = 0.833 * NYSE1[, metric], s = 0.75, v = 0.75, alpha = 1), axes = FALSE)
+} # generates an image based on the normalized stock market price data
+```
+
+Let's use this visualize function, then:
+
+``` {r}
+visualize("NYA")
+```
+
+## How to Read the Images
+
+- The left edge is the first day the stock market was open in 2025 (January 2).
+
+- The right edge is the last day (December 31).
+
+- The closer to red a color is, the worse that stock did on that day compared to the rest of the year.
+
+``` {r}
+plot(1, 1, col = hsv(h = 0, s = 0.75, v = 0.75, alpha = 1), pch = 15, cex = 10, axes = FALSE, xlab = "", ylab = "")
+```
+
+- The closer to magenta, the better.
+
+``` {r}
+plot(1, 1, col = hsv(h = 0.833, s = 0.75, v = 0.75, alpha = 1), pch = 15, cex = 10, axes = FALSE, xlab = "", ylab = "")
+```
+
+- An average day would be green.
+
+``` {r}
+plot(1, 1, col = hsv(h = 0.833 / 2, s = 0.75, v = 0.75, alpha = 1), pch = 15, cex = 10, axes = FALSE, xlab = "", ylab = "")
+```
+
+Now that we understand how to read the images, let's try comparing two stocks together:
+
+``` {r}
+visualize("NVDA", "NYA")
+```
+
+That's cool, but it's very green. Let's try normalizing it:
+
+``` {r}
+visualize("NVDA", "NYA", normalize_diff = TRUE)
+```
+
+I think that's more interesting! Let's look at another metric--say, maybe the daily highs?
+
+``` {r}
+visualize("NVDA", "NYA", metric = "High", normalize_diff = TRUE)
+```
+
+Huh, they're very similar. That's to be expected, though, since you'd expect a stock with a particularly high daily high to also close that day particularly high as well!
+
+Feel free to try some more stocks out! I can't add every single stock to this git, but there are a few to play around with at least.
+
+## How to Import Your Own Stock Price
+
+1) Go to https://www.wsj.com/market-data,
+
+2) Click on the stock you want to look at,
+
+3) Click "HISTORICAL PRICES,"
+
+4) Change the dates to "01/01/2025 to 12/31/2025" (you can choose different date ranges if you want; the functions should still work as long as when you compare two datasets, *their* date ranges are identical),
+
+5) Click "GO",
+
+6) Click "DOWNLOAD A SPREADSHEET", and
+
+7) Rename the downloaded spreadsheet to match the stock's symbol.
